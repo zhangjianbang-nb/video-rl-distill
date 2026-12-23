@@ -1,0 +1,32 @@
+======================================================================
+[demo] 1/4 预训练（流匹配）
+[pretrain] params=2,992,003 device=cpu
+[pretrain] step 50/200 fm_loss=0.2946 (49s)
+[pretrain] step 100/200 fm_loss=0.1691 (93s)
+[pretrain] step 150/200 fm_loss=0.1062 (139s)
+[pretrain] step 200/200 fm_loss=0.0989 (187s)
+[demo] 教师指标: {"label": "pretrain", "steps": 8, "motion_err": 0.11132854223251343, "color_err": 0.22987359762191772, "jerk": 0.2201513648033142, "sharp": 0.22995513677597046, "reward": -5.839659690856934, "reward_motion": -0.11132854223251343, "reward_color": -0.22987355291843414, "reward_smooth": -0.2201513648033142, "reward_sharp": 0.22995513677597046}
+[demo] 2/4 Flow-GRPO 强化学习微调
+[rl] iter 1/12 reward=-6.3545 pl=-0.0000 kl=0.0000 (28s)
+[rl] iter 2/12 reward=-6.8224 pl=0.0001 kl=135.4467 (50s)
+[rl] iter 3/12 reward=-6.5451 pl=-0.0001 kl=116.2889 (77s)
+[rl] iter 4/12 reward=-6.7648 pl=-0.0001 kl=120.1948 (103s)
+[rl] iter 5/12 reward=-6.2391 pl=-0.0000 kl=202.5469 (124s)
+[rl] iter 6/12 reward=-6.5411 pl=-0.0000 kl=160.8959 (152s)
+[rl] iter 7/12 reward=-6.5841 pl=0.0000 kl=140.5448 (179s)
+[rl] iter 8/12 reward=-6.8260 pl=0.0000 kl=124.2531 (208s)
+[rl] iter 9/12 reward=-6.6490 pl=-0.0001 kl=113.4624 (238s)
+[rl] iter 10/12 reward=-6.2507 pl=-0.0002 kl=107.0627 (268s)
+[rl] iter 11/12 reward=-6.4149 pl=0.0000 kl=117.5349 (291s)
+[rl] iter 12/12 reward=-6.6023 pl=-0.0001 kl=125.1239 (314s)
+[demo] RL 指标:  {"label": "rl", "steps": 8, "motion_err": 0.22270339727401733, "color_err": 0.32695886492729187, "jerk": 0.41554516553878784, "sharp": 0.8744648694992065, "reward": -6.5589919090271, "reward_motion": -0.22270339727401733, "reward_color": -0.32695886492729187, "reward_smooth": -0.41554516553878784, "reward_sharp": 0.8744648694992065}
+[demo] 3/4 DMD 蒸馏（教师 → 少步学生）
+[dmd] iter 5/15 dmd=10.7557 fake=0.3175 reg=0.0888 (33s)
+[dmd] iter 10/15 dmd=2.4867 fake=0.2703 reg=0.0547 (65s)
+[dmd] iter 15/15 dmd=4.8535 fake=0.5584 reg=0.0818 (96s)
+[demo] 学生指标: {"label": "student_dmd", "steps": 2, "motion_err": 0.20383498072624207, "color_err": 0.2734721004962921, "jerk": 0.3763188123703003, "sharp": 0.6742836236953735, "reward": -6.4206085205078125, "reward_motion": -0.20383498072624207, "reward_color": -0.2734721004962921, "reward_smooth": -0.3763188123703003, "reward_sharp": 0.6742836236953735}
+[demo] 4/4 可视化与汇总
+======================================================================
+[demo] 完成。指标汇总: outputs/demo/demo_metrics.json；可视化: outputs/demo/grid_*.png
+[demo] 对比: motion_err 0.1113 -> 0.2227 (RL) -> 0.2038 (学生)
+[demo]       reward    -5.8397 -> -6.5590 (RL) -> -6.4206 (学生)

@@ -1,0 +1,10 @@
+{
+  "T": 8, "H": 32, "W": 32, "n_blobs": 2,
+  "model_channels": 32, "cond_dim": 7,
+  "pretrain_steps": 200, "pretrain_batch": 8, "pretrain_lr": 0.0003,
+  "rl_iters": 12, "rl_groups": 4, "group_size": 4, "rl_steps": 4,
+  "noise_scale": 1.0, "clip_eps": 0.0001, "kl_coef": 0.04, "rl_lr": 0.0003, "rl_epochs": 1,
+  "method": "dmd", "student_steps": 2, "teacher_steps": 8,
+  "distill_iters": 15, "reg_weight": 0.1, "n_phases": 2,
+  "seed": 0, "device": "cpu", "out_dir": "outputs/demo"
+}
