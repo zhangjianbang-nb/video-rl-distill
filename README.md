@@ -19,7 +19,7 @@
 ```bash
 cd /Users/whu/workspace/ai_workspace/video-rl-distill-20261222
 
-# 1) 单元测试（23/23：含量化 fake-quant/STE、去重与真实数据层测试）
+# 1) 单元测试（26/26：含量化 fake-quant/STE、去重与真实数据层、Wan backbone 测试）
 PYTHONPATH=src /Users/whu/ComfyUI/venv/bin/python tests/run_all.py
 
 # 2) 端到端 demo：预训练 → Flow-GRPO → DMD 蒸馏 → 评估 + 网格图/GIF（CPU 约 12 分钟）
@@ -43,6 +43,10 @@ PYTHONPATH=src /Users/whu/ComfyUI/venv/bin/python -m video_rl_distill.cli data-r
 PYTHONPATH=src /Users/whu/ComfyUI/venv/bin/python -m video_rl_distill.cli pretrain    --config configs/real.json
 PYTHONPATH=src /Users/whu/ComfyUI/venv/bin/python -m video_rl_distill.cli qat         --config configs/real.json --ckpt outputs/real/pretrain.pt
 PYTHONPATH=src /Users/whu/ComfyUI/venv/bin/python -m video_rl_distill.cli eval        --config configs/real.json --ckpt outputs/real/qat.pt --quant
+
+# 6) Wan2.1-T2V-1.3B 真 backbone smoke（synthetic 零依赖；real 需移动硬盘权重，forward-only）
+PYTHONPATH=src /Users/whu/ComfyUI/venv/bin/python tools/wan_smoke.py --mode synthetic
+PYTHONPATH=src /Users/whu/ComfyUI/venv/bin/python tools/wan_smoke.py --mode real --weights /Volumes/whu/models-video-rl-20261223/wan2.1-t2v-1.3b
 ```
 
 demo 产物：`outputs/demo/{demo_metrics.json, grid_*.png, sample_*.gif, *.pt}`；
@@ -57,6 +61,7 @@ src/video_rl_distill/
   realdata.py         真实数据层：PyAV 解码→统计→筛选→指纹去重→多源配比，drop-in 替换 ToyVideoDataset
   quant.py            QAT：int8 fake-quant + STE，手术替换 Conv3d/Linear（state_dict 与 fp32 互通）
   model.py            TinyVideoDenoiser（3D CNN，DiT 同签名）
+  wan_backbone.py     Wan2.1-T2V-1.3B 纯 torch DiT + 官方 safetensors loader（键位严格校验，meta-init 低峰值）
   samplers.py         sample_ode / sample_ode_grad / sample_sde（含 logp）/ gaussian_logp
   rewards.py          CompositeReward：运动跟随/调色板跟随/时间相干/锐度，z-score + tanh 软截断
   methods/flow_grpo.py  Flow-GRPO 训练器
@@ -66,7 +71,8 @@ src/video_rl_distill/
   eval.py               固定评估集指标 + 网格图/GIF
   cli.py                pretrain/rl/distill/eval/demo/qat/data-report 子命令
 tools/collect_data.py   公开数据集收集（HF API + sha256 幂等 + tar 消毒解压，纯标准库）
-tests/                  run_all.py 串联 23 个测试（数学/采样/训练器/端到端/量化/去重/真实数据）
+tools/wan_smoke.py      Wan backbone smoke：synthetic（零依赖）/ real（真权重 forward-only，RSS 红线守卫）
+tests/                  run_all.py 串联 26 个测试（数学/采样/训练器/端到端/量化/去重/真实数据/Wan）
 configs/                toy.json（小）、demo.json（演示）、real.json（真实数据）、data_mix.json（配比）
 docs/REPORT.md          调研报告 + 推导附录 + 评审 + 实验证据
 outputs/                 运行产物（demo_metrics*.json 各版本、grid、gif、ckpt、data_report.json）
@@ -121,3 +127,7 @@ time-scale 未实现；PCM 用前向插值近似教师轨迹；奖励为几何/�
 ## 上真模型
 
 REPORT §6 给了 Wan / HunyuanVideo / LTX 的换 backbone 路线、LoRA/显存预算与 RL/蒸馏串联顺序建议。
+其中 Wan 路线已落地为代码并经真权重取证（§6.1）：`wan_backbone.py` 加载官方 Wan2.1-T2V-1.3B
+（825 tensors / 1.42B 参数，键位严格校验），4 步 Euler 前向数值有限、|v| 随 t→0 单调下降，
+Mac CPU bf16 峰值 RSS 1104MB；文本条件暂为随机占位（umT5 未加载），forward-only 无训练步——
+真模型训练/生成需 4090 级显存授权，如实披露见 REPORT §6.1/§7。

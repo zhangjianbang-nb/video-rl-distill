@@ -152,13 +152,13 @@ loss = 0.5 · || x0_s - (x0_s - g).detach() ||²
 
 ## 5. 实验证据
 
-### 5.1 单元测试（23/23 通过）
+### 5.1 单元测试（26/26 通过）
 
 ```
 PYTHONPATH=src /Users/whu/ComfyUI/venv/bin/python tests/run_all.py
 ```
 
-覆盖：流恒等式（解析点质量）、DMD 权重性质、t 采样分布、模型前反向/确定性、运动幅度解析值、Laplacian/抖动区分度、数据集与组合奖励、ODE/SDE 形状与 logp 一致性、三大训练器单轮更新、微型端到端全管线（CPU）；**量化**：fake-quant 网格界/半格误差、STE 梯度恒等（grad = 2q，在量化值处取值）、手术替换 state_dict 互通与梯度到主权重、微型 QAT 训练；**真实数据**：筛选掩码与配比实现占比（合成缓存）、**内容指纹去重（同内容副本剔除 + 开关对照）**、真实数据解码/形状/值域/配比报告、真实数据微型预训练（数据在盘时实跑，缺失自动跳过）。
+覆盖：流恒等式（解析点质量）、DMD 权重性质、t 采样分布、模型前反向/确定性、运动幅度解析值、Laplacian/抖动区分度、数据集与组合奖励、ODE/SDE 形状与 logp 一致性、三大训练器单轮更新、微型端到端全管线（CPU）；**量化**：fake-quant 网格界/半格误差、STE 梯度恒等（grad = 2q，在量化值处取值）、手术替换 state_dict 互通与梯度到主权重、微型 QAT 训练；**真实数据**：筛选掩码与配比实现占比（合成缓存）、**内容指纹去重（同内容副本剔除 + 开关对照）**、真实数据解码/形状/值域/配比报告、真实数据微型预训练（数据在盘时实跑，缺失自动跳过）；**Wan backbone**：微型 WanDiT 前向 + 官方键位断言（blocks/head modulation 形状、time/text embedding、无仿射 norm 不出现参数键）、loader 往返逐位一致（tempdir 写 safetensors → load_wan_dit → 输出 `torch.equal`）、rope 旋转正交性与逐对保范。
 
 ### 5.2 端到端 demo（真实运行取证）
 
@@ -235,6 +235,26 @@ PYTHONPATH=src /Users/whu/ComfyUI/venv/bin/python tests/run_all.py
 4. **硬件**：4090 24G 单卡跑 LoRA + gradient checkpointing + bf16 可行；**主权重必须 fp32 master + autocast**（bf16 主权重下 lr≈1e-5 的更新会被 ulp 量化成噪声，历史教训）；集群多卡用 TP 切教师/学生。
 5. **顺序建议**：先蒸馏后 RL 更省（rollout 便宜），但奖励梯度方差大；先 RL 后蒸馏更稳，RL 成本付在慢采样器上。本仓库两条都支持。
 
+### 6.1 Wan2.1-T2V-1.3B 真权重接入取证（2026-12-24）
+
+建议 1 已落地为代码：`src/video_rl_distill/wan_backbone.py` 按官方 `wan/modules/model.py`（本机参照 ComfyUI `comfy/ldm/wan/model.py` 移植，剥掉全部运行时钩子）实现纯 torch WanDiT，state_dict 键位与官方 safetensors **825 tensors 严格一致**（loader 做 missing/unexpected 双向校验，不匹配即 raise）；`forward(x, t, cond)` 与管线同签名，返回速度 v = x1 − x0（与 `flow.py` target 同约定，t 内部 ×1000 对齐官方 sigma 尺度）。加载器用 meta device 建骨架 + safetensors 逐 tensor assign，避免 fp32 全量副本峰值。
+
+**真实运行取证**（`tools/wan_smoke.py --mode real`，Mac CPU bf16，日志 `/tmp/wan_smoke_real.log`）：
+
+```
+[wan] loaded .../wan2.1-t2v-1.3b/diffusion_pytorch_model.safetensors: 825 tensors, 1.42B params, dtype=torch.bfloat16
+[wan] load done in 27.2s, rss=1104MB
+  step 0: t=1.000->0.750 |v|max=3.7812 x_std=0.8281 rss=1104MB
+  step 1: t=0.750->0.500 |v|max=3.3594 x_std=0.6953 rss=1104MB
+  step 2: t=0.500->0.250 |v|max=2.8125 x_std=0.6367 rss=1104MB
+  step 3: t=0.250->0.000 |v|max=2.3281 x_std=0.6328 rss=1104MB
+REAL PASS: 4 步 Euler 前向 12.3s, out(1, 16, 2, 8, 8) finite, peak rss=1104MB
+```
+
+- **验证到的**：官方权重键位/形状/数值全部可用；30 层 AdaLN + 3D rope + cross-attn 全路径前向数值有限；|v|max 随 t→0 单调下降（3.78→2.33）符合 rectified-flow 速度场形态；4 线程 CPU 12.3s/4 步；RSS 红线守卫（6000MB）未触发。
+- **未验证的（如实披露）**：文本条件用随机占位嵌入（umT5-xxl 11.4G 未加载）——本 smoke 验证 backbone 数学与形状，**不代表语义生成能力**；无 backward/训练步（24GB 内存 + swap 8.1G 已用的现实约束下只做 forward-only）；峰值 RSS 1104MB 低于 bf16 权重名义 2.8G，系 macOS 内存压缩 + 文件页缓存在压力下即时驱逐/回收所致（ru_maxrss 峰值口径），机制未单独实测，只报观察值。
+- 合成权重路径（`--mode synthetic`）与 3 项 Wan 单测零磁盘依赖，CI 可跑；真权重路径需移动硬盘在位。
+
 ---
 
 ## 7. 已知简化与限制（如实披露）
@@ -247,7 +267,8 @@ PYTHONPATH=src /Users/whu/ComfyUI/venv/bin/python tests/run_all.py
 - Flow-GRPO 未实现 Denoising Step Reduction 的论文完整版（rollout 步数可配但未按论文做 step 子采样）；
 - QAT 为 fake-quant 模拟（无真实 int8 kernel 部署路径）；激活/GroupNorm 未量化（仅权重）；且在此 3M 玩具规模上量化代价处于噪声级、QAT 收益未被证明（§5.4 如实披露）——收益验证需更大模型；
 - 去重指纹为下采样量化近似，只判「同一视频落两份」级别的重复，不做语义相似去重；
-- 真实数据的 cond 为统计派生（palette one-hot/速度域映射/无方向角），非真实指令条件。
+- 真实数据的 cond 为统计派生（palette one-hot/速度域映射/无方向角），非真实指令条件；
+- Wan2.1-T2V-1.3B backbone 已接入官方真权重（§6.1），但仅 forward-only smoke：随机文本占位（umT5 未加载）、无 backward/训练步、无 VAE/采样全链路——真模型训练与生成尚未跑通，需 4090 级显存授权。
 
 ---
 
@@ -255,7 +276,7 @@ PYTHONPATH=src /Users/whu/ComfyUI/venv/bin/python tests/run_all.py
 
 ```bash
 cd /Users/whu/workspace/ai_workspace/video-rl-distill-20261222
-# 测试（23/23）
+# 测试（26/26）
 PYTHONPATH=src /Users/whu/ComfyUI/venv/bin/python tests/run_all.py
 # 端到端 demo
 PYTHONPATH=src /Users/whu/ComfyUI/venv/bin/python -m video_rl_distill.cli demo --config configs/demo.json --out outputs/demo
@@ -273,4 +294,7 @@ PYTHONPATH=src /Users/whu/ComfyUI/venv/bin/python -m video_rl_distill.cli data-r
 PYTHONPATH=src /Users/whu/ComfyUI/venv/bin/python -m video_rl_distill.cli pretrain --config configs/real.json
 PYTHONPATH=src /Users/whu/ComfyUI/venv/bin/python -m video_rl_distill.cli qat --config configs/real.json --ckpt outputs/real/pretrain.pt
 PYTHONPATH=src /Users/whu/ComfyUI/venv/bin/python -m video_rl_distill.cli eval --config configs/real.json --ckpt outputs/real/qat.pt --quant
+# Wan2.1-T2V-1.3B backbone smoke（synthetic 零依赖；real 需移动硬盘权重在位，forward-only）
+PYTHONPATH=src /Users/whu/ComfyUI/venv/bin/python tools/wan_smoke.py --mode synthetic
+PYTHONPATH=src /Users/whu/ComfyUI/venv/bin/python tools/wan_smoke.py --mode real --weights /Volumes/whu/models-video-rl-20261223/wan2.1-t2v-1.3b
 ```

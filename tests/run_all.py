@@ -15,6 +15,7 @@ MODULES = [
     ("test_e2e", ["test_e2e_pipeline"]),
     ("test_quant", ["test_fake_quant_grid_bound", "test_ste_gradient_passes_identity", "test_surgery_and_state_dict_compat", "test_qat_micro_train"]),
     ("test_realdata", ["test_filter_and_mix_pure", "test_dedup_same_content", "test_real_dataset_if_available", "test_real_pretrain_if_available"]),
+    ("test_wan", ["test_wan_tiny_forward", "test_wan_loader_roundtrip", "test_wan_rope_rotation"]),
 ]
 
 
