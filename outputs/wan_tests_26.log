@@ -1,0 +1,27 @@
+PASS test_identities_point_mass
+PASS test_interpolate_and_target
+PASS test_dmd_weight
+PASS test_sample_t
+PASS test_forward_backward (params=750,531)
+PASS test_determinism
+PASS test_motion_magnitude
+PASS test_laplacian_and_jerk (sharp=20.384 blurry=0.134)
+PASS test_dataset_and_composite_reward (reward mean=-0.752, std=1.280, noise bound ok)
+PASS test_ode_sampler_shape
+PASS test_sde_logprob_consistency
+PASS test_grpo_trainer (reward_mean=-6.9000, kl=0.0000)
+PASS test_dmd_trainer (dmd_loss=0.0000, g_norm=0.1980)
+PASS test_pcm_trainer (pcm_loss=0.0033)
+[pretrain] params=188,899 device=cpu
+[pretrain] step 6/6 fm_loss=1.8668 (0s)
+[rl] iter 1/2 reward=-6.9000 pl=0.0000 kl=0.0000 (0s)
+[rl] iter 2/2 reward=-6.9000 pl=0.0000 kl=0.0000 (0s)
+[dmd] iter 2/2 dmd=0.0003 fake=2.1084 reg=0.0009 (0s)
+  [dmd] eval: motion_err=1.1390 reward=-6.8480
+[pcm] iter 2/2 loss=0.0638 (0s)
+  [pcm] eval: motion_err=1.1366 reward=-6.8416
+PASS test_e2e_pipeline
+------------------------------------------------------------
+通过 26 / 26
+ALL TESTS PASSED
+TEST_EXIT=0

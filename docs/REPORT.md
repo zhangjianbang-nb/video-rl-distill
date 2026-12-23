@@ -239,7 +239,7 @@ PYTHONPATH=src /Users/whu/ComfyUI/venv/bin/python tests/run_all.py
 
 建议 1 已落地为代码：`src/video_rl_distill/wan_backbone.py` 按官方 `wan/modules/model.py`（本机参照 ComfyUI `comfy/ldm/wan/model.py` 移植，剥掉全部运行时钩子）实现纯 torch WanDiT，state_dict 键位与官方 safetensors **825 tensors 严格一致**（loader 做 missing/unexpected 双向校验，不匹配即 raise）；`forward(x, t, cond)` 与管线同签名，返回速度 v = x1 − x0（与 `flow.py` target 同约定，t 内部 ×1000 对齐官方 sigma 尺度）。加载器用 meta device 建骨架 + safetensors 逐 tensor assign，避免 fp32 全量副本峰值。
 
-**真实运行取证**（`tools/wan_smoke.py --mode real`，Mac CPU bf16，日志 `/tmp/wan_smoke_real.log`）：
+**真实运行取证**（`tools/wan_smoke.py --mode real`，Mac CPU bf16，日志 `outputs/wan_smoke_real.log`，全量测试日志 `outputs/wan_tests_26.log`）：
 
 ```
 [wan] loaded .../wan2.1-t2v-1.3b/diffusion_pytorch_model.safetensors: 825 tensors, 1.42B params, dtype=torch.bfloat16
