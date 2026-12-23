@@ -1,0 +1,43 @@
+{
+  "filter": {
+    "min_motion": 0.01,
+    "min_sharp": 0.05,
+    "min_frames": 24
+  },
+  "per_source": {
+    "kinetics_mini": {
+      "n_raw": 100,
+      "n_decodable": 100,
+      "n_kept": 100,
+      "n_dropped": 0,
+      "drop_motion": 0,
+      "drop_sharp": 0,
+      "drop_frames": 0
+    },
+    "ucf101_subset": {
+      "n_raw": 407,
+      "n_decodable": 407,
+      "n_kept": 405,
+      "n_dropped": 2,
+      "drop_motion": 0,
+      "drop_sharp": 0,
+      "drop_frames": 0,
+      "drop_dup": 2
+    }
+  },
+  "weights_used": {
+    "kinetics_mini": 0.6,
+    "ucf101_subset": 0.4
+  },
+  "n_clips": 505,
+  "dedup": true,
+  "n_dups_removed": 2,
+  "realized_shares": {
+    "kinetics_mini": 0.609,
+    "ucf101_subset": 0.391
+  },
+  "weights_requested": {
+    "kinetics_mini": 0.6,
+    "ucf101_subset": 0.4
+  }
+}

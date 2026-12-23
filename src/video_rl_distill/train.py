@@ -16,6 +16,8 @@ from . import flow
 from .data import ToyDataConfig, ToyVideoDataset
 from .methods import DMDConfig, DMDTrainer, GRPOConfig, FlowGRPOTrainer, PCMConfig, PCMTrainer
 from .model import TinyVideoDenoiser, count_parameters
+from .quant import QuantConfig, apply_fake_quant, quantized_module_summary, save_ckpt_with_quant
+from .realdata import RealDataConfig, RealVideoDataset, load_mix_config
 from .rewards import CompositeReward
 from .samplers import sample_ode
 
@@ -52,6 +54,15 @@ class RunConfig:
     reg_weight: float = 0.1
     n_phases: int = 2
     pcm_data_source: str = "teacher"
+    # 真实数据（data_source="real" 启用；收集见 tools/collect_data.py，筛选/配比见 realdata.py）
+    data_source: str = "toy"               # toy | real
+    data_root: str = "/Volumes/whu/datasets"
+    data_mix: str = "configs/data_mix.json"
+    # QAT（量化感知训练）
+    qat_steps: int = 100
+    qat_lr: float = 3e-4
+    qat_bits: int = 8
+    qat_granularity: str = "channel"       # channel | tensor
     # 公共
     seed: int = 0
     device: str = "cpu"
@@ -64,7 +75,11 @@ class RunConfig:
         return cls(**{k: v for k, v in data.items() if k in cls.__dataclass_fields__})
 
 
-def _make_dataset(cfg: RunConfig) -> ToyVideoDataset:
+def _make_dataset(cfg: RunConfig):
+    """toy = 程序化玩具数据；real = 移动硬盘真实 clip（解码+筛选+配比后）。接口同形。"""
+    if cfg.data_source == "real":
+        return RealVideoDataset(cfg.data_root, load_mix_config(cfg.data_mix),
+                                RealDataConfig(T=cfg.T, H=cfg.H, W=cfg.W))
     return ToyVideoDataset(ToyDataConfig(T=cfg.T, H=cfg.H, W=cfg.W, n_blobs=cfg.n_blobs))
 
 
@@ -201,4 +216,41 @@ def run_distill(cfg: RunConfig, base_ckpt: str | None = None) -> tuple[str, list
 
     path = _save_ckpt(os.path.join(cfg.out_dir, f"student_{cfg.method}.pt"), out_model, cfg,
                       {"teacher_ckpt": init_path, "method": cfg.method, "iters": cfg.distill_iters})
+    return path, stats
+
+
+# ---------------- QAT（量化感知训练） ----------------
+def run_qat(cfg: RunConfig, base_ckpt: str | None = None) -> tuple[str, list[dict]]:
+    """在基座模型上做 fake-quant(int8, STE) 感知微调：主权重保持 fp32，前向过量化网格。
+
+    数据与 pretrain 同源（toy 或 real 由 cfg.data_source 决定）；
+    checkpoint 额外存 QuantConfig，eval --quant 时按同一配置重建量化前向。
+    """
+    device = torch.device(cfg.device)
+    torch.manual_seed(cfg.seed + 5)
+    ds = _make_dataset(cfg)
+    init_path = base_ckpt or os.path.join(cfg.out_dir, "pretrain.pt")
+    model = load_model(init_path, cfg, device)  # fp32 master weights
+    qcfg = QuantConfig(bits=cfg.qat_bits, granularity=cfg.qat_granularity)
+    apply_fake_quant(model, qcfg)
+    model.train()
+    n_q = quantized_module_summary(model)
+    print(f"[qat] base={init_path} quant={qcfg} modules={n_q} params={count_parameters(model):,}")
+    opt = torch.optim.Adam(model.parameters(), lr=cfg.qat_lr)
+    gen = torch.Generator().manual_seed(cfg.seed + 6)
+    stats = []
+    t0 = time.time()
+    for step in range(1, cfg.qat_steps + 1):
+        x0, cond = ds.sample_batch(cfg.pretrain_batch, device, gen)
+        loss, _ = flow.fm_loss(model, x0, cond, generator=gen)
+        opt.zero_grad(set_to_none=True)
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        opt.step()
+        stats.append({"step": step, "fm_loss_qat": loss.item()})
+        if step % 50 == 0 or step == cfg.qat_steps:
+            print(f"[qat] step {step}/{cfg.qat_steps} fm_loss={loss.item():.4f} ({time.time()-t0:.0f}s)")
+    path = save_ckpt_with_quant(
+        os.path.join(cfg.out_dir, "qat.pt"), model, cfg,
+        {"base_ckpt": init_path, "steps": cfg.qat_steps, "quant_modules": n_q}, quant=qcfg)
     return path, stats

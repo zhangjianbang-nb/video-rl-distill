@@ -13,6 +13,8 @@ MODULES = [
     ("test_rewards", ["test_motion_magnitude", "test_laplacian_and_jerk", "test_dataset_and_composite_reward"]),
     ("test_samplers", ["test_ode_sampler_shape", "test_sde_logprob_consistency", "test_grpo_trainer", "test_dmd_trainer", "test_pcm_trainer"]),
     ("test_e2e", ["test_e2e_pipeline"]),
+    ("test_quant", ["test_fake_quant_grid_bound", "test_ste_gradient_passes_identity", "test_surgery_and_state_dict_compat", "test_qat_micro_train"]),
+    ("test_realdata", ["test_filter_and_mix_pure", "test_dedup_same_content", "test_real_dataset_if_available", "test_real_pretrain_if_available"]),
 ]
 
 

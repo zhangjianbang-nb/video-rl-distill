@@ -1,0 +1,13 @@
+{
+  "label": "pretrain_direct_quant_no_qat",
+  "steps": 8,
+  "motion_err": 0.10829140990972519,
+  "color_err": 0.08931020647287369,
+  "jerk": 0.4461714029312134,
+  "sharp": 0.6976224184036255,
+  "reward": -0.634574830532074,
+  "reward_motion": -0.10829140990972519,
+  "reward_color": -0.08931021392345428,
+  "reward_smooth": -0.4461714029312134,
+  "reward_sharp": 0.6976224184036255
+}

@@ -1,0 +1,150 @@
+{
+  "generated_at": "2026-12-23T13:12:45",
+  "collection": {
+    "kinetics_mini": {
+      "manifest_files": 101,
+      "manifest_downloaded_bytes": 162568098,
+      "manifest_extracted": 0,
+      "disk_video_files": 100,
+      "disk_video_bytes": 162561581
+    },
+    "ucf101_subset": {
+      "manifest_files": 5,
+      "manifest_downloaded_bytes": 172245351,
+      "manifest_extracted": 405,
+      "disk_video_files": 407,
+      "disk_video_bytes": 171898392
+    }
+  },
+  "cleaning": {
+    "kinetics_mini": {
+      "n_errors": 0,
+      "error_list": [],
+      "n_short": 0,
+      "short_list": [],
+      "n_dropped_filter": 0,
+      "dropped_list": []
+    },
+    "ucf101_subset": {
+      "n_errors": 0,
+      "error_list": [],
+      "n_short": 0,
+      "short_list": [],
+      "n_dropped_filter": 0,
+      "dropped_list": []
+    }
+  },
+  "quality": {
+    "kinetics_mini": {
+      "n": 100,
+      "motion": {
+        "min": 0.07276012748479843,
+        "p05": 0.08126238733530045,
+        "p25": 0.18127895891666412,
+        "p50": 0.24466276168823242,
+        "p75": 0.35784322023391724,
+        "p95": 0.49437642097473145,
+        "max": 0.6838772892951965
+      },
+      "sharp": {
+        "min": 0.07330133020877838,
+        "p05": 0.16698499023914337,
+        "p25": 0.49823567271232605,
+        "p50": 0.7497674822807312,
+        "p75": 1.1455180644989014,
+        "p95": 2.039560079574585,
+        "max": 2.5997202396392822
+      },
+      "frames": {
+        "min": 42.0,
+        "p05": 134.75,
+        "p25": 250.0,
+        "p50": 300.0,
+        "p75": 300.0,
+        "p95": 300.0,
+        "max": 300.0
+      }
+    },
+    "ucf101_subset": {
+      "n": 407,
+      "motion": {
+        "min": 0.012206575833261013,
+        "p05": 0.03264822065830231,
+        "p25": 0.0746302530169487,
+        "p50": 0.13615939021110535,
+        "p75": 0.20513415336608887,
+        "p95": 0.33021387457847595,
+        "max": 0.5191370844841003
+      },
+      "sharp": {
+        "min": 0.12913008034229279,
+        "p05": 0.2476031333208084,
+        "p25": 0.4449290931224823,
+        "p50": 0.678276777267456,
+        "p75": 0.9978461861610413,
+        "p95": 1.594035029411316,
+        "max": 2.377573251724243
+      },
+      "frames": {
+        "min": 37.0,
+        "p05": 66.30000305175781,
+        "p25": 94.0,
+        "p50": 124.0,
+        "p75": 176.0,
+        "p95": 293.0,
+        "max": 492.0
+      }
+    }
+  },
+  "duplicates": {
+    "dedup_enabled": true,
+    "n_removed": 2,
+    "removed_list": [
+      {
+        "kept": "/Volumes/whu/datasets/ucf101_subset/raw/v_BasketballDunk_g14_c06.avi",
+        "dropped": "/Volumes/whu/datasets/ucf101_subset/raw/UCF101_subset/test/BasketballDunk/v_BasketballDunk_g14_c06.avi"
+      },
+      {
+        "kept": "/Volumes/whu/datasets/ucf101_subset/raw/v_BabyCrawling_g19_c02.avi",
+        "dropped": "/Volumes/whu/datasets/ucf101_subset/raw/UCF101_subset/test/BabyCrawling/v_BabyCrawling_g19_c02.avi"
+      }
+    ],
+    "n_groups_remaining": 0,
+    "groups_remaining": []
+  },
+  "filter": {
+    "min_motion": 0.01,
+    "min_sharp": 0.05,
+    "min_frames": 24
+  },
+  "per_source": {
+    "kinetics_mini": {
+      "n_raw": 100,
+      "n_decodable": 100,
+      "n_kept": 100,
+      "n_dropped": 0,
+      "drop_motion": 0,
+      "drop_sharp": 0,
+      "drop_frames": 0
+    },
+    "ucf101_subset": {
+      "n_raw": 407,
+      "n_decodable": 407,
+      "n_kept": 405,
+      "n_dropped": 2,
+      "drop_motion": 0,
+      "drop_sharp": 0,
+      "drop_frames": 0,
+      "drop_dup": 2
+    }
+  },
+  "n_clips": 505,
+  "realized_shares": {
+    "kinetics_mini": 0.609,
+    "ucf101_subset": 0.391
+  },
+  "weights_requested": {
+    "kinetics_mini": 0.6,
+    "ucf101_subset": 0.4
+  }
+}

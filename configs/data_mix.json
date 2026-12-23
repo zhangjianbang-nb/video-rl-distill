@@ -1,0 +1,6 @@
+{
+  "weights": {"kinetics_mini": 0.6, "ucf101_subset": 0.4},
+  "filter": {"min_motion": 0.01, "min_sharp": 0.05, "min_frames": 24},
+  "dedup": true,
+  "seed": 0
+}

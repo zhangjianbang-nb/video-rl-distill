@@ -1,4 +1,4 @@
-"""命令行入口：pretrain / rl / distill / eval / demo。
+"""命令行入口：pretrain / rl / distill / eval / demo / qat / data-report。
 
 用法（用 ComfyUI venv 的 python，PYTHONPATH=src）：
   python -m video_rl_distill.cli demo   --config configs/demo.json
@@ -6,6 +6,9 @@
   python -m video_rl_distill.cli rl       --config configs/toy.json --ckpt outputs/pretrain.pt
   python -m video_rl_distill.cli distill  --config configs/toy.json --ckpt outputs/rl.pt
   python -m video_rl_distill.cli eval     --config configs/toy.json --ckpt outputs/student_dmd.pt
+  python -m video_rl_distill.cli qat      --config configs/toy.json --ckpt outputs/pretrain.pt
+  python -m video_rl_distill.cli eval     --config configs/toy.json --ckpt outputs/qat.pt --quant
+  python -m video_rl_distill.cli data-report --config configs/real.json   # 筛选+配比报告
 """
 from __future__ import annotations
 
@@ -15,10 +18,10 @@ import os
 
 import torch
 
-from .data import ToyVideoDataset
 from .eval import evaluate, make_eval_conds, save_gif, save_grid
+from .quant import QuantConfig, apply_fake_quant
 from .rewards import CompositeReward
-from .train import RunConfig, load_model, run_distill, run_pretrain, run_rl
+from .train import RunConfig, _make_dataset, load_model, run_distill, run_pretrain, run_qat, run_rl
 
 
 def _build_config(args) -> RunConfig:
@@ -35,11 +38,18 @@ def _build_config(args) -> RunConfig:
 def cmd_eval(args) -> None:
     cfg = _build_config(args)
     device = torch.device(cfg.device)
-    ds = ToyVideoDataset()
+    ds = _make_dataset(cfg)
     ds.calibrate(device)
     reward = CompositeReward(ds)
     cond, _ = make_eval_conds(ds, n=args.n_eval)
     model = load_model(args.ckpt, cfg, device)
+    if getattr(args, "quant", False):
+        ckpt = torch.load(args.ckpt, map_location=device, weights_only=False)
+        if ckpt.get("quant"):
+            apply_fake_quant(model, QuantConfig(**ckpt["quant"]))
+            print(f"[eval] --quant 生效: {ckpt['quant']}")
+        else:
+            print("[eval] 警告: ckpt 无 quant 配置，--quant 忽略（fp32 前向）")
     metrics = evaluate(model, ds, reward, cond, steps=args.steps, device=device, label=args.ckpt)
     print(json.dumps(metrics, indent=2, ensure_ascii=False))
     out_dir = cfg.out_dir
@@ -58,7 +68,7 @@ def cmd_demo(args) -> None:
     cfg = _build_config(args)
     device = torch.device(cfg.device)
     os.makedirs(cfg.out_dir, exist_ok=True)
-    ds = ToyVideoDataset()
+    ds = _make_dataset(cfg)
     ds.calibrate(device)
     reward = CompositeReward(ds)
     cond, _ = make_eval_conds(ds, n=16)
@@ -96,20 +106,40 @@ def cmd_demo(args) -> None:
     print(f"[demo]       reward    {m0['reward']:.4f} -> {m1['reward']:.4f} (RL) -> {m2['reward']:.4f} (学生)")
 
 
+def cmd_data_report(args) -> None:
+    """数据层报告：筛选保留/淘汰计数（含原因）+ 配比权重的实现抽样占比 + 全面质检。"""
+    cfg = _build_config(args)
+    ds = _make_dataset(cfg)
+    rep = ds.stats_report()
+    os.makedirs(cfg.out_dir, exist_ok=True)
+    path = os.path.join(cfg.out_dir, "data_report.json")
+    with open(path, "w") as f:
+        json.dump(rep, f, indent=2, ensure_ascii=False)
+    print(json.dumps(rep, indent=2, ensure_ascii=False))
+    print(f"[data-report] 已保存: {path}")
+    # 全面质检报告：采集核对/清洗明细/质量分布/重复检测/配比
+    qc = ds.qc_report()
+    qpath = os.path.join(cfg.out_dir, "data_qc_report.json")
+    with open(qpath, "w") as f:
+        json.dump(qc, f, indent=2, ensure_ascii=False)
+    print(f"[data-report] 质检报告已保存: {qpath}")
+
+
 def main(argv=None) -> None:
     p = argparse.ArgumentParser(prog="video-rl-distill", description="视频扩散模型的 RL（Flow-GRPO）与蒸馏（DMD/PCM）框架")
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    for name in ("pretrain", "rl", "distill", "eval", "demo"):
+    for name in ("pretrain", "rl", "distill", "eval", "demo", "qat", "data-report"):
         sp = sub.add_parser(name)
         sp.add_argument("--config", default=None, help="JSON 配置路径")
-        sp.add_argument("--ckpt", default=None, help="基座 checkpoint（rl/distill 的起点；eval 的模型）")
+        sp.add_argument("--ckpt", default=None, help="基座 checkpoint（rl/distill/qat 的起点；eval 的模型）")
         sp.add_argument("--out", default=None, help="输出目录覆盖")
         sp.add_argument("--device", default=None, help="cpu | mps | cuda")
         sp.add_argument("--seed", type=int, default=None)
         if name == "eval":
             sp.add_argument("--steps", type=int, default=8, help="采样步数")
             sp.add_argument("--n-eval", type=int, default=16)
+            sp.add_argument("--quant", action="store_true", help="按 ckpt 内 QuantConfig 启用 fake-quant 前向")
         if name == "demo":
             sp.add_argument("--steps", type=int, default=None)
 
@@ -130,6 +160,10 @@ def main(argv=None) -> None:
         cmd_eval(args)
     elif args.cmd == "demo":
         cmd_demo(args)
+    elif args.cmd == "qat":
+        run_qat(_build_config(args), args.ckpt)
+    elif args.cmd == "data-report":
+        cmd_data_report(args)
 
 
 if __name__ == "__main__":

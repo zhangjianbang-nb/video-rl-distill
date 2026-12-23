@@ -152,13 +152,13 @@ loss = 0.5 · || x0_s - (x0_s - g).detach() ||²
 
 ## 5. 实验证据
 
-### 5.1 单元测试（15/15 通过）
+### 5.1 单元测试（23/23 通过）
 
 ```
 PYTHONPATH=src /Users/whu/ComfyUI/venv/bin/python tests/run_all.py
 ```
 
-覆盖：流恒等式（解析点质量）、DMD 权重性质、t 采样分布、模型前反向/确定性、运动幅度解析值、Laplacian/抖动区分度、数据集与组合奖励、ODE/SDE 形状与 logp 一致性、三大训练器单轮更新、微型端到端全管线（CPU）。
+覆盖：流恒等式（解析点质量）、DMD 权重性质、t 采样分布、模型前反向/确定性、运动幅度解析值、Laplacian/抖动区分度、数据集与组合奖励、ODE/SDE 形状与 logp 一致性、三大训练器单轮更新、微型端到端全管线（CPU）；**量化**：fake-quant 网格界/半格误差、STE 梯度恒等（grad = 2q，在量化值处取值）、手术替换 state_dict 互通与梯度到主权重、微型 QAT 训练；**真实数据**：筛选掩码与配比实现占比（合成缓存）、**内容指纹去重（同内容副本剔除 + 开关对照）**、真实数据解码/形状/值域/配比报告、真实数据微型预训练（数据在盘时实跑，缺失自动跳过）。
 
 ### 5.2 端到端 demo（真实运行取证）
 
@@ -191,6 +191,40 @@ PYTHONPATH=src /Users/whu/ComfyUI/venv/bin/python tests/run_all.py
 
 **蒸馏侧结论**：DMD 学生 2 步 motion_err 0.2038，基本保住（略优于）RL 策略的 0.2227，采样步数 8→2（4× 提速）；dmd_loss 10.76→2.49→4.85（下降但噪声大），fake_loss≈0.27–0.56。蒸馏管线本身工作正常。
 
+### 5.3 真实数据层取证（2026-12-23，去重后终稿数据）
+
+数据闭环六环节全部落地并有审计产物：`tools/collect_data.py`（HF API + sha256 幂等 + tar 消毒解压）→ 清洗（解码失败/帧数不足/阈值筛选，明细进报告）→ 质检（`qc_report` 六环节审计 → `data_qc_report.json`）→ **去重**（内容指纹，剔除清单进报告）→ 配比（加权采样）→ 训练（drop-in 接入，零改动）。
+
+- **数据**：`/Volumes/whu/datasets` 两公开源，磁盘 507 视频文件/335MB（kinetics-mini 100 + ucf101-subset 407）；
+- **质检审计**（`outputs/real/data_qc_report.json`）：
+  - 采集核对：kinetics manifest 101 条目 vs 磁盘 100 视频（1 条为非视频附属文件）；ucf 5 个 tar/405 解压 vs 磁盘 407（多出的 2 份是下载兜底平铺副本）；
+  - 清洗：两源解码失败 0、帧数不足 0、阈值淘汰 0；
+  - 质量分布：kinetics motion min 0.073/中位 0.245，ucf motion min 0.012/中位 0.136（阈值 0.01/0.05/24 依实测分位数定 → **零淘汰**，阈值作为防线保留，如实披露）；
+  - **重复检测抓到 2 组**：同一视频的 tar 嵌套版与下载兜底平铺版各一份 → 去重环节剔除（`drop_dup: 2`），去重后指纹复核 **0 组残留**；
+  - 配比实现：抽样占比 0.609/0.391 vs 请求权重 0.6/0.4（4000 次抽样，符合二项噪声）。
+- **训练接入**：`RealVideoDataset` 与 `ToyVideoDataset` 接口同形，pretrain/qat/eval 零改动切换；cond 为统计派生（如实披露，见 §7）。
+
+取证链（`configs/real.json`，CPU，去重后 505 clip）：pretrain 300 步 params=2,992,003，fm_loss 0.595→0.401（中途 0.349@150 步，曲线带噪声）；eval fp32（8 步 ODE、16 固定条件）motion_err 0.1087、reward −0.640。
+
+**目检**（`outputs/real/grid_pretrain.pt.png`，逐张看过）：结构化噪声 + 水平带纹、有色彩分布——32×32 真实数据 + 3M 参数 + 300 步的诚实水平；管线工作正常，但不代表真实视频生成质量（§7）。
+
+### 5.4 QAT 取证与诚实披露（2026-12-23）
+
+四方对比矩阵（同一评估集、8 步 ODE、去重后数据；`outputs/real/eval_*.json`）：
+
+| 权重 | 前向方式 | motion_err↓ | color_err↓ | reward↑ |
+|---|---|---|---|---|
+| pretrain.pt | fp32 | 0.1087 | 0.0889 | −0.640 |
+| pretrain.pt | 直接 int8 fake-quant（无 QAT） | 0.1083 | 0.0893 | −0.635 |
+| qat.pt | fp32 前向 | 0.1072 | 0.1509 | −1.000 |
+| qat.pt | int8 fake-quant（QAT 配置） | 0.1067 | 0.1504 | −0.987 |
+
+**结论（去重前/后两轮独立运行一致）**：
+
+1. **此规模下 int8 权重量化的代价在噪声级**：同一权重 fp32 vs int8 前向的 Δmotion_err ≤ 0.001、Δreward ≤ 0.013——3M 参数模型 + 8 步采样下，量化误差被采样误差淹没；
+2. **QAT 微调对 eval 的影响由训练漂移主导而非量化**：qat.pt 的 fp32 前向与量化前向几乎一致（0.1072 vs 0.1067），说明量化没有额外损伤；reward 变化（−0.640→−1.000）来自 60 步 QAT 训练本身（color_err 0.089→0.151）。且两轮运行的漂移方向不一致（第一轮 motion 变差、第二轮 motion 略好但 color 变差）——这个规模下 QAT 微调是漂移而非增益；
+3. **QAT 模块机械正确但此规模未证明收益**：网格界/半格误差、STE 梯度恒等、state_dict 互通、微型量化训练 4 项单测全过；收益需要在量化误差不可忽略的更大模型（真实 DiT 规模）上才能体现——如实披露，不虚报。
+
 ---
 
 ## 6. 上真模型的部署建议（Wan / HunyuanVideo / LTX）
@@ -205,12 +239,15 @@ PYTHONPATH=src /Users/whu/ComfyUI/venv/bin/python tests/run_all.py
 
 ## 7. 已知简化与限制（如实披露）
 
-- 玩具数据与 0.2–0.5M 小模型：验证管线正确性，不验证真实视频质量；
+- 玩具数据与 0.2–0.5M 小模型：验证管线正确性，不验证真实视频质量；真实数据层已接入（公开源去重后 505 clip，见 §5.3），但模型仍小（3M）、任务仍为像素空间 32×32；
 - DMD2 的 GAN 项与完整 two time-scale 更新规则未实现（仅保留 fake-score 快网）；
 - PCM 用前向插值近似教师轨迹点，非官方 latent PF-ODE 轨迹；
 - 奖励为几何/统计分量（运动、颜色、平滑、锐度），非外部美学模型；
 - 无 VAE latent 空间：像素空间直接操作；
-- Flow-GRPO 未实现 Denoising Step Reduction 的论文完整版（rollout 步数可配但未按论文做 step 子采样）。
+- Flow-GRPO 未实现 Denoising Step Reduction 的论文完整版（rollout 步数可配但未按论文做 step 子采样）；
+- QAT 为 fake-quant 模拟（无真实 int8 kernel 部署路径）；激活/GroupNorm 未量化（仅权重）；且在此 3M 玩具规模上量化代价处于噪声级、QAT 收益未被证明（§5.4 如实披露）——收益验证需更大模型；
+- 去重指纹为下采样量化近似，只判「同一视频落两份」级别的重复，不做语义相似去重；
+- 真实数据的 cond 为统计派生（palette one-hot/速度域映射/无方向角），非真实指令条件。
 
 ---
 
@@ -218,7 +255,7 @@ PYTHONPATH=src /Users/whu/ComfyUI/venv/bin/python tests/run_all.py
 
 ```bash
 cd /Users/whu/workspace/ai_workspace/video-rl-distill-20261222
-# 测试（15/15）
+# 测试（23/23）
 PYTHONPATH=src /Users/whu/ComfyUI/venv/bin/python tests/run_all.py
 # 端到端 demo
 PYTHONPATH=src /Users/whu/ComfyUI/venv/bin/python -m video_rl_distill.cli demo --config configs/demo.json --out outputs/demo
@@ -227,4 +264,13 @@ PYTHONPATH=src /Users/whu/ComfyUI/venv/bin/python -m video_rl_distill.cli pretra
 PYTHONPATH=src /Users/whu/ComfyUI/venv/bin/python -m video_rl_distill.cli rl  --config configs/toy.json --ckpt outputs/pretrain.pt
 PYTHONPATH=src /Users/whu/ComfyUI/venv/bin/python -m video_rl_distill.cli distill --config configs/toy.json --ckpt outputs/rl.pt
 PYTHONPATH=src /Users/whu/ComfyUI/venv/bin/python -m video_rl_distill.cli eval --config configs/toy.json --ckpt outputs/student_dmd.pt --steps 2
+# QAT（量化感知训练 + 量化前向评估）
+PYTHONPATH=src /Users/whu/ComfyUI/venv/bin/python -m video_rl_distill.cli qat --config configs/toy.json --ckpt outputs/pretrain.pt
+PYTHONPATH=src /Users/whu/ComfyUI/venv/bin/python -m video_rl_distill.cli eval --config configs/toy.json --ckpt outputs/qat.pt --quant
+# 真实数据（收集 → 报告 → 训练 → QAT → 量化评估）
+PYTHONPATH=src /Users/whu/ComfyUI/venv/bin/python tools/collect_data.py --root /Volumes/whu/datasets
+PYTHONPATH=src /Users/whu/ComfyUI/venv/bin/python -m video_rl_distill.cli data-report --config configs/real.json
+PYTHONPATH=src /Users/whu/ComfyUI/venv/bin/python -m video_rl_distill.cli pretrain --config configs/real.json
+PYTHONPATH=src /Users/whu/ComfyUI/venv/bin/python -m video_rl_distill.cli qat --config configs/real.json --ckpt outputs/real/pretrain.pt
+PYTHONPATH=src /Users/whu/ComfyUI/venv/bin/python -m video_rl_distill.cli eval --config configs/real.json --ckpt outputs/real/qat.pt --quant
 ```
